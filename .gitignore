@@ -1,0 +1,7 @@
+.env
+**/.env
+!**/.env.example
+incidents.db
+.nids_uploads/
+__pycache__/
+*.py[cod]

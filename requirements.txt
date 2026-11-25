@@ -1,0 +1,10 @@
+fastapi>=0.115
+uvicorn[standard]>=0.30
+pydantic>=2
+google-adk>=2.14
+python-multipart>=0.0.9
+pandas>=2.2
+scikit-learn>=1.5
+category-encoders==2.11.2
+joblib>=1.4
+torch>=2.3
