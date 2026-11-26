@@ -3,5 +3,8 @@
 !**/.env.example
 incidents.db
 .nids_uploads/
+agents/.adk/
+/frontend/
+halccon-ids-reproducibility/
 __pycache__/
 *.py[cod]

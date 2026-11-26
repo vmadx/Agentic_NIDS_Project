@@ -50,6 +50,21 @@ SEVERITY = {
     "DoS": 0.80, "DDoS": 0.95, "Heartbleed": 0.95,
 }
 
+LITNET_SEVERITY = {
+    "http_f": 0.80,
+    "icmp_f": 0.80,
+    "icmp_smf": 0.95,
+    "smtp_b": 0.70,
+    "tcp_land": 0.80,
+    "tcp_red_w": 0.90,
+    "tcp_syn_f": 0.95,
+    "tcp_udp_win_p": 0.45,
+    "tcp_w32_w": 0.90,
+    "udp_0": 0.80,
+    "udp_f": 0.95,
+    "udp_reaper_w": 0.90,
+}
+
 MITRE = {
     "PortScan": ("T1046", "Reconnaissance"),
     "DDoS": ("T1498", "Network Denial of Service"),
@@ -88,8 +103,11 @@ def init_db() -> None:
 
 
 def severity(label: str) -> float:
-    if label.strip().casefold() in {"benign", "normal", "none", "0"}:
+    normalized_label = label.strip().casefold()
+    if normalized_label in {"benign", "normal", "none", "0"}:
         return 0.05
+    if normalized_label in LITNET_SEVERITY:
+        return LITNET_SEVERITY[normalized_label]
     if label in SEVERITY:
         return SEVERITY[label]
     for prefix, value in SEVERITY.items():
@@ -206,16 +224,24 @@ def trace_for(alert: Alert, triage: dict, plan: list[dict], start_step: int = 1)
     ]
     trace = []
     for i, name in enumerate(names, 1):
-        status = "success" if i < 8 else "waiting" if i in (8, 9, 10) else "pending"
+        status = "success" if i <= 9 else "waiting" if i == 10 else "pending"
         if i == 8:
-            status = "success"
             output = triage
         elif i == 9:
-            status = "waiting"
             output = {"plans": plan}
         elif i == 10:
             status = "waiting"
-            output = {"state": "awaiting approval"}
+            output = {
+                "state": "awaiting approval",
+                "queue": "human_approval",
+            }
+        elif i == 11:
+            output = {
+                "state": "waiting_for_approval",
+                "queue": "execution",
+                "waiting_for": "human_approval",
+                "requires_approval": True,
+            }
         else:
             output = {"incident": alert.alert_id} if i >= 11 else {
                 "detection": alert.detection_label, "confidence": alert.confidence}
@@ -283,6 +309,7 @@ def get_incident(incident_id: str) -> dict | None:
             status, step = outcome, 15
         return {
             "id": row["id"], "alert_id": row["alert_id"], "status": status,
+            "alert": json.loads(row["alert_json"] or "{}"),
             "step": step, "diagnosis": json.loads(row["diagnosis_json"] or "{}"),
             "reasoning": json.loads(row["reasoning_json"] or "{}"),
             "triage": triage, "plans": json.loads(row["plan_json"] or "[]"),
@@ -292,7 +319,7 @@ def get_incident(incident_id: str) -> dict | None:
         }
 
 
-def list_ranked_incidents() -> list[dict]:
+def list_ranked_incidents(limit: int | None = None) -> list[dict]:
     init_db()
     with _db_connection() as db:
         db.row_factory = sqlite3.Row
@@ -318,7 +345,7 @@ def list_ranked_incidents() -> list[dict]:
             -item["risk_score"],
         )
     )
-    return incidents
+    return incidents if limit is None else incidents[:limit]
 
 
 def decide_incident(incident_id: str, verdict: Literal["approve", "modify", "reject"], actions: list[dict] | None = None,
@@ -330,7 +357,7 @@ def decide_incident(incident_id: str, verdict: Literal["approve", "modify", "rej
         outcome, step, status = "rejected", 15, "rejected"
     else:
         outcome, step, status = "resolved", 15, "resolved"
-    decision = {"verdict": verdict, "approved_actions": actions or incident["plans"],
+    decision = {"verdict": verdict, "approved_actions": incident["plans"] if actions is None else actions,
                "note": note}
     trace = incident["trace"]
     for item in trace:
@@ -339,6 +366,12 @@ def decide_incident(incident_id: str, verdict: Literal["approve", "modify", "rej
             item["output"] = decision
         elif verdict != "reject" and item["step"] in (11, 12, 13, 15):
             item["status"] = "success"
+            if item["step"] == 11:
+                item["output"] = {
+                    "state": "simulation_only",
+                    "approved_actions": decision["approved_actions"],
+                    "message": "No live network action was executed.",
+                }
         elif verdict == "reject" and item["step"] == 15:
             item["status"] = "success"
 
@@ -355,59 +388,160 @@ def decide_incident(incident_id: str, verdict: Literal["approve", "modify", "rej
     return incident
 
 
+def revise_incident_plan(incident: dict, prompt: str) -> dict:
+    prompt_lower = prompt.lower().strip()
+    if not prompt_lower:
+        raise ValueError("Enter a prompt describing how the plan should change.")
+
+    plans_before = incident.get("plans") or []
+    alert = incident.get("alert") or {}
+    source_ip = alert.get("src_ip") or "source"
+    destination_ip = alert.get("dst_ip") or "destination"
+    revised = []
+
+    if "less disruptive" in prompt_lower or "reversible" in prompt_lower:
+        for plan in plans_before:
+            revised_plan = dict(plan)
+            revised_plan.update({
+                "action": "monitor_only",
+                "rationale": "Analyst requested a less disruptive, reversible response.",
+                "impact": "none",
+                "effectiveness": min(
+                    float(revised_plan.get("effectiveness", 0.5)), 0.55
+                ),
+            })
+            revised.append(revised_plan)
+    elif "rate limit" in prompt_lower:
+        for plan in plans_before:
+            revised_plan = dict(plan)
+            revised_plan.update({
+                "action": "rate_limit",
+                "rationale": "Analyst requested traffic rate limiting.",
+                "impact": "low",
+            })
+            revised.append(revised_plan)
+    elif "block" in prompt_lower:
+        for plan in plans_before:
+            revised_plan = dict(plan)
+            revised_plan.update({
+                "action": "block_ip",
+                "target": source_ip,
+                "rationale": "Analyst requested source-IP containment.",
+                "impact": "medium",
+            })
+            revised.append(revised_plan)
+    else:
+        alternatives = [
+            {
+                "action": "update_fw_rule",
+                "target": destination_ip,
+                "rationale": "Apply a narrowly scoped firewall rule after validating the affected service.",
+                "impact": "low",
+                "effort": "medium",
+                "effectiveness": 0.68,
+            },
+            {
+                "action": "block_ip",
+                "target": source_ip,
+                "rationale": "Contain the suspected source at the network edge after analyst review.",
+                "impact": "medium",
+                "effort": "low",
+                "effectiveness": 0.82,
+            },
+            {
+                "action": "isolate_host",
+                "target": destination_ip,
+                "rationale": "Use host isolation only if investigation confirms active compromise.",
+                "impact": "high",
+                "effort": "medium",
+                "effectiveness": 0.85,
+            },
+            {
+                "action": "rate_limit",
+                "target": destination_ip,
+                "rationale": "Limit suspicious traffic while preserving service availability.",
+                "impact": "low",
+                "effort": "low",
+                "effectiveness": 0.72,
+            },
+            {
+                "action": "monitor_only",
+                "target": source_ip,
+                "rationale": "Continue observation when evidence does not justify containment.",
+                "impact": "none",
+                "effort": "low",
+                "effectiveness": 0.45,
+            },
+        ]
+        existing_actions = {
+            plan.get("action") for plan in plans_before if plan.get("action")
+        }
+        revised = [
+            plan for plan in alternatives
+            if plan["action"] not in existing_actions
+        ][:max(2, min(3, len(plans_before) or 2))]
+
+    trace = incident.get("trace") or []
+    for item in trace:
+        step = int(item.get("step", 0))
+        if step == 9:
+            item["status"] = "success"
+            item["output"] = {
+                "plans": revised,
+                "analyst_prompt": prompt.strip(),
+                "queue": "planning_complete",
+            }
+        elif step == 10:
+            item["status"] = "waiting"
+            item["output"] = {
+                "state": "awaiting approval",
+                "queue": "human_approval",
+            }
+        elif step == 11:
+            item["status"] = "pending"
+            item["output"] = {
+                "state": "waiting_for_approval",
+                "queue": "execution",
+                "waiting_for": "human_approval",
+                "requires_approval": True,
+            }
+        elif step > 11:
+            item["status"] = "pending"
+
+    incident.update({
+        "plans": revised,
+        "trace": trace,
+        "status": "awaiting approval",
+        "step": 10,
+        "approval": None,
+        "outcome": "pending",
+    })
+    return incident
+
+
 def replan_incident(incident_id: str, prompt: str) -> dict | None:
     incident = get_incident(incident_id)
     if incident is None:
         return None
 
-    prompt_lower = prompt.lower().strip()
-    if not prompt_lower:
-        return incident
-
-    revised = []
-    for plan in incident["plans"]:
-        revised_plan = dict(plan)
-        action = revised_plan["action"]
-        if "less disruptive" in prompt_lower or "reversible" in prompt_lower:
-            revised_plan["action"] = "monitor_only"
-            revised_plan["rationale"] = "Analyst requested a less disruptive, reversible response."
-            revised_plan["impact"] = "none"
-            revised_plan["effectiveness"] = min(float(revised_plan.get("effectiveness", 0.5)), 0.55)
-        elif "rate limit" in prompt_lower and action != "monitor_only":
-            revised_plan["action"] = "rate_limit"
-            revised_plan["rationale"] = "Analyst requested traffic rate limiting instead of blocking."
-            revised_plan["impact"] = "low"
-        elif "block" in prompt_lower and action != "monitor_only":
-            revised_plan["action"] = "block_ip"
-            revised_plan["rationale"] = "Analyst requested a direct source-IP containment."
-            revised_plan["impact"] = "medium"
-        revised.append(revised_plan)
-
-    revised_plan_json = json.dumps(revised)
-    trace = incident["trace"]
-    for item in trace:
-        if item["step"] == 9:
-            item["status"] = "waiting"
-            item["output"] = {"plans": revised, "analyst_prompt": prompt}
-
+    incident = revise_incident_plan(incident, prompt)
+    updated_at = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
     with _db_connection() as db:
         db.execute(
-            "UPDATE incidents SET plan_json=?, trace_json=?, outcome='pending', "
-            "updated_at=? WHERE id=?",
-            (revised_plan_json, json.dumps(trace),
-             time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), incident["id"]),
+            "UPDATE incidents SET plan_json=?, approval_json=NULL, trace_json=?, "
+            "outcome='pending', updated_at=? WHERE id=?",
+            (
+                json.dumps(incident["plans"]),
+                json.dumps(incident["trace"]),
+                updated_at,
+                incident["id"],
+            ),
         )
         db.execute(
             "INSERT INTO audit_log (incident_id, action, details_json, created_at) "
             "VALUES (?, ?, ?, ?)",
             (incident["id"], "plan_revised", json.dumps({"prompt": prompt}),
-             time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())),
+             updated_at),
         )
-
-    incident["plans"] = revised
-    incident["trace"] = trace
-    incident["status"] = "awaiting approval"
-    incident["step"] = 10
-    incident["approval"] = None
-    incident["outcome"] = "pending"
+    incident["updated_at"] = updated_at
     return incident
