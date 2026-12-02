@@ -4,7 +4,7 @@
 incidents.db
 .nids_uploads/
 agents/.adk/
-/frontend/
-halccon-ids-reproducibility/
+halccon-ids-reproducibility/02_data/
+halccon-ids-reproducibility/1pct_files/
 __pycache__/
 *.py[cod]

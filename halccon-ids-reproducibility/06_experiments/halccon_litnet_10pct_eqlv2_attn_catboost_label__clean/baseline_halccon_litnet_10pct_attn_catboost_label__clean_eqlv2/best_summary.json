@@ -1,0 +1,6 @@
+{
+  "best_metric_name": "val_loss",
+  "best_metric_value": 0.3826281886734532,
+  "mode": "min",
+  "epochs": 30
+}

@@ -3,6 +3,7 @@ uvicorn[standard]>=0.30
 pydantic>=2
 google-adk>=2.14
 supabase>=2.15,<3
+pypdf>=5.0,<7
 tuspy>=1.1,<2
 python-dotenv>=1.0,<2
 python-multipart>=0.0.9

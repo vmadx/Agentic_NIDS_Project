@@ -9,6 +9,7 @@ from unittest.mock import ANY, patch
 
 from nids_supabase import (
     SupabaseFileSizeLimitError,
+    SupabaseStorageUploadError,
     SupabaseStore,
     TUS_CHUNK_SIZE,
     get_supabase_store,
@@ -114,6 +115,29 @@ class SupabaseStoreTests(unittest.TestCase):
                 ):
                     store.upload_raw_csv(csv_path, "scan-123", "traffic.csv")
 
+    def test_windows_socket_error_is_reported_as_storage_upload_error(self):
+        from tusclient.exceptions import TusCommunicationError
+
+        with tempfile.TemporaryDirectory() as directory:
+            csv_path = Path(directory) / "traffic.csv"
+            csv_path.write_bytes(b"x" * (TUS_CHUNK_SIZE + 1))
+            store = SupabaseStore(
+                client=None,
+                supabase_url="https://project.supabase.co",
+                api_key="backend-secret",
+            )
+            with patch("tusclient.client.TusClient") as tus_client:
+                tus_client.return_value.uploader.return_value.upload.side_effect = (
+                    TusCommunicationError(
+                        "A non-blocking socket operation could not be completed immediately",
+                        status_code=None,
+                    )
+                )
+                with self.assertRaisesRegex(
+                    SupabaseStorageUploadError, "could not receive"
+                ):
+                    store.upload_raw_csv(csv_path, "scan-123", "traffic.csv")
+
     def test_scan_without_raw_file_has_no_storage_expiry(self):
         inserted = []
 
@@ -145,6 +169,31 @@ class SupabaseStoreTests(unittest.TestCase):
 
         self.assertIsNone(inserted[0]["raw_object_path"])
         self.assertIsNone(inserted[0]["raw_expires_at"])
+
+    def test_alert_batch_retries_transient_windows_socket_error(self):
+        class Query:
+            calls = 0
+
+            def upsert(self, _records, on_conflict):
+                self.asserted_conflict = on_conflict
+                return self
+
+            def execute(self):
+                self.calls += 1
+                if self.calls == 1:
+                    raise OSError(
+                        10035,
+                        "A non-blocking socket operation could not be completed immediately",
+                    )
+                return SimpleNamespace(data=[])
+
+        query = Query()
+        store = SupabaseStore(SimpleNamespace(table=lambda _name: query))
+
+        store.save_alerts([{"alert_id": "alert-1"}])
+
+        self.assertEqual(query.calls, 2)
+        self.assertEqual(query.asserted_conflict, "alert_id")
 
     def test_restores_frontend_alert_shape_from_persisted_scan(self):
         class Query:

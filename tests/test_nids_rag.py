@@ -1,7 +1,9 @@
 import asyncio
+from io import BytesIO
 import json
 import unittest
 from types import SimpleNamespace
+from urllib.error import HTTPError
 from unittest.mock import patch
 
 import nids_rag
@@ -134,7 +136,11 @@ class RagQuestionTests(unittest.TestCase):
         with patch.object(nids_rag, "_stream_agent_response", fake_agent):
             result = nids_rag.ask_question("Hi, can you help me?", None)
 
-        self.assertEqual(result, {"answer": "Of course.", "sources": []})
+        self.assertEqual(result, {
+            "answer": "Of course.",
+            "sources": [],
+            "search_suggestions_html": None,
+        })
 
     def test_agent_skips_retrieval_unless_it_calls_the_context_tool(self):
         class FakeEvent:
@@ -189,7 +195,7 @@ class RagQuestionTests(unittest.TestCase):
                 {"type": "token", "text": "Hello there."},
             ],
         )
-        self.assertEqual(len(FakeRunner.agent.tools), 1)
+        self.assertEqual(len(FakeRunner.agent.tools), 2)
 
     def test_agent_retrieves_relevant_context_only_after_tool_call(self):
         class FakeEvent:
@@ -296,6 +302,91 @@ class RagQuestionTests(unittest.TestCase):
         self.assertEqual(events[1]["sources"][0]["id"], "playbook")
         self.assertEqual(events[3]["text"] + events[4]["text"], "Grounded answer.")
 
+    def test_agent_can_search_web_and_emit_grounded_sources(self):
+        class FakeEvent:
+            def __init__(
+                self,
+                *,
+                text="",
+                function_call=None,
+                function_response=None,
+                partial=False,
+                final=False,
+            ):
+                self.content = SimpleNamespace(parts=[SimpleNamespace(
+                    text=text,
+                    function_call=function_call,
+                    function_response=function_response,
+                )])
+                self.partial = partial
+                self.final = final
+
+            def is_final_response(self):
+                return self.final
+
+        class FakeSessionService:
+            async def create_session(self, **_kwargs):
+                return object()
+
+        class FakeRunner:
+            agent = None
+
+            def __init__(self, agent, **_kwargs):
+                FakeRunner.agent = agent
+
+            async def run_async(self, **_kwargs):
+                yield FakeEvent(function_call=SimpleNamespace(
+                    name=nids_rag.WEB_SEARCH_TOOL_NAME,
+                ))
+                FakeRunner.agent.tools[1](query="current NIDS guidance")
+                yield FakeEvent(function_response=SimpleNamespace(
+                    name=nids_rag.WEB_SEARCH_TOOL_NAME,
+                ))
+                yield FakeEvent(text="See the source.", partial=True)
+                yield FakeEvent(text="See the source.", final=True)
+
+        with (
+            patch.object(
+                nids_rag,
+                "LlmAgent",
+                side_effect=lambda **kwargs: SimpleNamespace(**kwargs),
+            ),
+            patch.object(nids_rag, "InMemorySessionService", FakeSessionService),
+            patch.object(nids_rag, "Runner", FakeRunner),
+            patch.object(
+                nids_rag,
+                "_search_public_web",
+                return_value={
+                    "answer": "Grounded web summary.",
+                    "sources": [{
+                        "type": "web",
+                        "id": "https://example.com/security",
+                        "url": "https://example.com/security",
+                        "label": "Security guidance",
+                    }],
+                    "search_suggestions_html": "<p>Search suggestions</p>",
+                },
+            ),
+        ):
+            async def collect():
+                return [
+                    event async for event in nids_rag._stream_agent_response(
+                        "What is current NIDS guidance?", "test-model", None
+                    )
+                ]
+
+            events = asyncio.run(collect())
+
+        self.assertEqual(
+            [event["type"] for event in events],
+            ["status", "sources", "status", "token"],
+        )
+        self.assertEqual(events[0]["status"], "searching_web")
+        self.assertEqual(events[1]["sources"][0]["type"], "web")
+        self.assertEqual(
+            events[1]["search_suggestions_html"], "<p>Search suggestions</p>"
+        )
+
     def test_rejects_empty_question(self):
         with self.assertRaisesRegex(ValueError, "Enter a question"):
             nids_rag.ask_question(" ", FakeStore())
@@ -336,6 +427,73 @@ class GeminiClientTests(unittest.TestCase):
         self.assertEqual(
             json.loads(request.data)["taskType"],
             "RETRIEVAL_QUERY",
+        )
+
+    def test_api_errors_include_provider_quota_details(self):
+        error = HTTPError(
+            "https://example.com",
+            429,
+            "Too Many Requests",
+            {},
+            BytesIO(b'{"error":{"message":"Quota exceeded."}}'),
+        )
+        client = nids_rag.GeminiClient("test-key", "gemini-test")
+
+        with (
+            patch("nids_rag.urlopen", side_effect=error),
+            self.assertRaisesRegex(RuntimeError, "HTTP 429.*Quota exceeded"),
+        ):
+            client.embed("port scan", "RETRIEVAL_QUERY")
+
+    def test_google_search_citations_and_suggestions_are_extracted(self):
+        class FakeClient:
+            model = "gemini-test"
+
+            def __init__(self):
+                self.payload = None
+
+            def _post(self, _model, method, payload):
+                self.assert_method = method
+                self.payload = payload
+                answer = "Current defensive guidance."
+                return {
+                    "candidates": [{
+                        "content": {
+                            "parts": [{"text": answer}],
+                        },
+                        "groundingMetadata": {
+                            "groundingChunks": [{
+                                "web": {
+                                    "uri": "https://example.com/guidance",
+                                    "title": "Example Guidance",
+                                },
+                            }],
+                            "groundingSupports": [{
+                                "segment": {"endIndex": len(answer)},
+                                "groundingChunkIndices": [0],
+                            }],
+                            "searchEntryPoint": {
+                                "renderedContent": "<p>Search suggestions</p>",
+                            },
+                        },
+                    }],
+                }
+
+        client = FakeClient()
+        with patch.object(nids_rag, "_client_from_environment", return_value=client):
+            result = nids_rag._search_public_web(
+                "Explain incident INC-ABC123 at 192.0.2.10"
+            )
+
+        self.assertEqual(client.assert_method, "generateContent")
+        self.assertEqual(client.payload["tools"], [{"google_search": {}}])
+        request_text = client.payload["contents"][0]["parts"][0]["text"]
+        self.assertNotIn("INC-ABC123", request_text)
+        self.assertNotIn("192.0.2.10", request_text)
+        self.assertIn("[1](https://example.com/guidance)", result["answer"])
+        self.assertEqual(result["sources"][0]["type"], "web")
+        self.assertEqual(
+            result["search_suggestions_html"], "<p>Search suggestions</p>"
         )
 
 

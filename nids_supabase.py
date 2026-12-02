@@ -1,23 +1,69 @@
 from __future__ import annotations
 
+import errno
 import json
 import os
 import sqlite3
+import time
 from contextlib import closing
 from datetime import datetime, timedelta, timezone
 from functools import lru_cache
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 from urllib.parse import urlparse
 
 
 BUCKET_NAME = "nids-raw-csv"
 CSV_RETENTION_DAYS = 30
 TUS_CHUNK_SIZE = 6 * 1024 * 1024
+SUPABASE_SOCKET_RETRY_ATTEMPTS = 4
+
+
+def _is_transient_socket_error(exc: Exception) -> bool:
+    pending = [exc]
+    seen = set()
+    while pending:
+        current = pending.pop()
+        if id(current) in seen:
+            continue
+        seen.add(id(current))
+        if isinstance(current, OSError) and (
+            getattr(current, "winerror", None) == 10035
+            or current.errno in {errno.EAGAIN, errno.EWOULDBLOCK}
+        ):
+            return True
+        detail = str(current)
+        if "WinError 10035" in detail or (
+            "non-blocking socket operation could not be completed immediately"
+            in detail
+        ):
+            return True
+        if current.__cause__ is not None:
+            pending.append(current.__cause__)
+        if current.__context__ is not None:
+            pending.append(current.__context__)
+    return False
+
+
+def _execute_with_socket_retry(operation: Callable[[], Any]) -> Any:
+    for attempt in range(SUPABASE_SOCKET_RETRY_ATTEMPTS):
+        try:
+            return operation()
+        except Exception as exc:
+            if (
+                attempt + 1 == SUPABASE_SOCKET_RETRY_ATTEMPTS
+                or not _is_transient_socket_error(exc)
+            ):
+                raise
+            time.sleep(0.25 * (2 ** attempt))
 
 
 class SupabaseFileSizeLimitError(RuntimeError):
     """Raised when Supabase rejects a raw object above its configured size limit."""
+
+
+class SupabaseStorageUploadError(RuntimeError):
+    """Raised when a raw CSV cannot be transferred to Supabase Storage."""
 
 
 class SupabaseStore:
@@ -53,25 +99,25 @@ class SupabaseStore:
 
                 if not self.supabase_url or not self.api_key:
                     raise RuntimeError("Supabase TUS upload is missing backend credentials.")
-                upload_client = tus_client.TusClient(
-                    self._resumable_upload_url(),
-                    headers={
-                        "Authorization": f"Bearer {self.api_key}",
-                        "apikey": self.api_key,
-                        "x-upsert": "false",
-                    },
-                )
-                uploader = upload_client.uploader(
-                    file_stream=source,
-                    chunk_size=TUS_CHUNK_SIZE,
-                    metadata={
-                        "bucketName": self.bucket_name,
-                        "objectName": object_path,
-                        "contentType": "text/csv",
-                        "cacheControl": "0",
-                    },
-                )
                 try:
+                    upload_client = tus_client.TusClient(
+                        self._resumable_upload_url(),
+                        headers={
+                            "Authorization": f"Bearer {self.api_key}",
+                            "apikey": self.api_key,
+                            "x-upsert": "false",
+                        },
+                    )
+                    uploader = upload_client.uploader(
+                        file_stream=source,
+                        chunk_size=TUS_CHUNK_SIZE,
+                        metadata={
+                            "bucketName": self.bucket_name,
+                            "objectName": object_path,
+                            "contentType": "text/csv",
+                            "cacheControl": "0",
+                        },
+                    )
                     uploader.upload()
                 except TusCommunicationError as exc:
                     if exc.status_code == 413:
@@ -79,17 +125,41 @@ class SupabaseStore:
                             "Supabase Storage rejected the raw CSV because it exceeds "
                             "the project's global file-size limit."
                         ) from exc
-                    raise
+                    raise SupabaseStorageUploadError(
+                        "Supabase Storage could not receive the raw CSV; "
+                        f"{type(exc).__name__}: {exc}"
+                    ) from exc
+                except Exception as exc:
+                    raise SupabaseStorageUploadError(
+                        "Supabase Storage could not receive the raw CSV; "
+                        f"{type(exc).__name__}: {exc}"
+                    ) from exc
             else:
-                self.client.storage.from_(self.bucket_name).upload(
-                    path=object_path,
-                    file=source,
-                    file_options={
-                        "cache-control": "0",
-                        "content-type": "text/csv",
-                        "upsert": "false",
-                    },
-                )
+                try:
+                    self.client.storage.from_(self.bucket_name).upload(
+                        path=object_path,
+                        file=source,
+                        file_options={
+                            "cache-control": "0",
+                            "content-type": "text/csv",
+                            "upsert": "false",
+                        },
+                    )
+                except Exception as exc:
+                    status_code = getattr(exc, "status_code", None)
+                    if status_code is None:
+                        status_code = getattr(
+                            getattr(exc, "response", None), "status_code", None
+                        )
+                    if status_code == 413:
+                        raise SupabaseFileSizeLimitError(
+                            "Supabase Storage rejected the raw CSV because it exceeds "
+                            "the project's global file-size limit."
+                        ) from exc
+                    raise SupabaseStorageUploadError(
+                        "Supabase Storage could not receive the raw CSV; "
+                        f"{type(exc).__name__}: {exc}"
+                    ) from exc
         return object_path
 
     def delete_raw_csv(self, object_path: str) -> None:
@@ -125,17 +195,22 @@ class SupabaseStore:
         )
         updates = {field: job[field] for field in fields if field in job}
         updates["updated_at"] = datetime.now(timezone.utc).isoformat()
-        response = self.client.table("nids_scans").update(updates).eq(
-            "job_id", job_id
-        ).select("job_id").execute()
+        response = _execute_with_socket_retry(
+            lambda: self.client.table("nids_scans").update(updates).eq(
+                "job_id", job_id
+            ).select("job_id").execute()
+        )
         if not response.data:
             raise RuntimeError(f"Scan job {job_id} was not found in Supabase.")
 
     def save_alerts(self, records: list[dict[str, Any]]) -> None:
         for offset in range(0, len(records), 100):
-            self.client.table("nids_alerts").upsert(
-                records[offset:offset + 100], on_conflict="alert_id"
-            ).execute()
+            batch = records[offset:offset + 100]
+            _execute_with_socket_retry(
+                lambda: self.client.table("nids_alerts").upsert(
+                    batch, on_conflict="alert_id"
+                ).execute()
+            )
 
     def make_alert_record(
         self,

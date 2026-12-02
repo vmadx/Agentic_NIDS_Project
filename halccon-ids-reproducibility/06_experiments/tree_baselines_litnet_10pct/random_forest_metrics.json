@@ -1,0 +1,115 @@
+{
+  "model": "Random Forest",
+  "fit_seconds": 1.4069574999739416,
+  "training_rows": 25000,
+  "available_training_rows": 2772241,
+  "seed": 42,
+  "test_rows": 594071,
+  "validation_metrics": {
+    "accuracy": 0.9646497378188889,
+    "macro_precision": 0.3801127678719895,
+    "macro_recall": 0.35573470919459454,
+    "macro_f1": 0.3646209129119383,
+    "weighted_f1": 0.9476631142396321
+  },
+  "test_metrics": {
+    "accuracy": 0.9646069240881983,
+    "macro_precision": 0.3798579265216175,
+    "macro_recall": 0.3544523227325345,
+    "macro_f1": 0.3635251952894017,
+    "weighted_f1": 0.9476098123554875
+  },
+  "classification_report": {
+    "http_f": {
+      "precision": 0.0,
+      "recall": 0.0,
+      "f1-score": 0.0,
+      "support": 345.0
+    },
+    "icmp_f": {
+      "precision": 0.9803370786516854,
+      "recall": 1.0,
+      "f1-score": 0.9900709219858156,
+      "support": 349.0
+    },
+    "icmp_smf": {
+      "precision": 0.9949664429530202,
+      "recall": 0.996080627099664,
+      "f1-score": 0.9955232232792389,
+      "support": 1786.0
+    },
+    "none": {
+      "precision": 0.96297608409431,
+      "recall": 0.9999762065999231,
+      "f1-score": 0.981127433594946,
+      "support": 546370.0
+    },
+    "smtp_b": {
+      "precision": 0.0,
+      "recall": 0.0,
+      "f1-score": 0.0,
+      "support": 11.0
+    },
+    "tcp_land": {
+      "precision": 0.0,
+      "recall": 0.0,
+      "f1-score": 0.0,
+      "support": 786.0
+    },
+    "tcp_red_w": {
+      "precision": 0.0,
+      "recall": 0.0,
+      "f1-score": 0.0,
+      "support": 18836.0
+    },
+    "tcp_syn_f": {
+      "precision": 0.9998734390820114,
+      "recall": 1.0,
+      "f1-score": 0.9999367155363358,
+      "support": 23701.0
+    },
+    "tcp_udp_win_p": {
+      "precision": 0.0,
+      "recall": 0.0,
+      "f1-score": 0.0,
+      "support": 93.0
+    },
+    "tcp_w32_w": {
+      "precision": 0.0,
+      "recall": 0.0,
+      "f1-score": 0.0,
+      "support": 365.0
+    },
+    "udp_0": {
+      "precision": 0.0,
+      "recall": 0.0,
+      "f1-score": 0.0,
+      "support": 7.0
+    },
+    "udp_f": {
+      "precision": 1.0,
+      "recall": 0.6118233618233618,
+      "f1-score": 0.759169244365886,
+      "support": 1404.0
+    },
+    "udp_reaper_w": {
+      "precision": 0.0,
+      "recall": 0.0,
+      "f1-score": 0.0,
+      "support": 18.0
+    },
+    "accuracy": 0.9646069240881983,
+    "macro avg": {
+      "precision": 0.3798579265216175,
+      "recall": 0.3544523227325345,
+      "f1-score": 0.3635251952894017,
+      "support": 594071.0
+    },
+    "weighted avg": {
+      "precision": 0.931475179151742,
+      "recall": 0.9646069240881983,
+      "f1-score": 0.9476098123554875,
+      "support": 594071.0
+    }
+  }
+}

@@ -20,6 +20,7 @@ from model_detection import scan_litnet_csv
 from nids_rag import ask_question, stream_question, validate_question
 from nids_supabase import (
     SupabaseFileSizeLimitError,
+    SupabaseStorageUploadError,
     SupabaseStore,
     get_supabase_store,
 )
@@ -674,7 +675,7 @@ async def analyze_upload(background_tasks: BackgroundTasks, file: UploadFile = F
                 object_path = store.upload_raw_csv(
                     csv_path, job_id, job["filename"]
                 )
-            except SupabaseFileSizeLimitError as exc:
+            except (SupabaseFileSizeLimitError, SupabaseStorageUploadError) as exc:
                 storage_warning = str(exc)
                 logger.warning(
                     "Continuing scan %s without storing its raw CSV: %s",

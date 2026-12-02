@@ -1,0 +1,50 @@
+name: halccon
+
+channels:
+  - pytorch
+  - nvidia
+  - conda-forge
+
+dependencies:
+  - python=3.10
+
+  # PyTorch GPU
+  - pytorch
+  - torchvision
+  - torchaudio
+  - pytorch-cuda=12.1
+
+  # Ciencia de datos
+  - numpy
+  - pandas
+  - scikit-learn
+  - scipy
+  - xgboost
+
+  # Encoding
+  - category_encoders
+
+  # Utilidades
+  - tqdm
+  - pyyaml
+  - joblib
+
+  # Visualización (opcional pero útil)
+  - matplotlib
+  - seaborn
+
+  # Optuna
+  - optuna
+
+  # Logging / experimentos
+  - mlflow
+
+  # Desarrollo
+  - pip
+
+  - pip:
+      - ipykernel
+      - fastapi>=0.115
+      - uvicorn[standard]>=0.30
+      - google-adk>=2.14
+      - python-multipart>=0.0.9

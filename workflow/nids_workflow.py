@@ -65,6 +65,7 @@ LITNET_SEVERITY = {
     "udp_reaper_w": 0.90,
 }
 
+
 MITRE = {
     "PortScan": ("T1046", "Reconnaissance"),
     "DDoS": ("T1498", "Network Denial of Service"),

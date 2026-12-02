@@ -1,0 +1,324 @@
+{
+  "input": "C:\\Users\\keertana\\Desktop\\full_project\\halccon-ids-reproducibility\\1pct_files\\litnet_1pct_2.csv",
+  "checkpoint": "C:\\Users\\keertana\\Desktop\\full_project\\halccon-ids-reproducibility\\results\\halccon\\best.ckpt",
+  "device": "cuda",
+  "rows_processed": 396049,
+  "unknown_target_rows": 0,
+  "metrics": {
+    "evaluated_rows": 396049,
+    "accuracy": 0.922532312920876,
+    "macro_avg": {
+      "precision": 0.19240092925835384,
+      "recall": 0.22631907396626041,
+      "f1_score": 0.17295507260526122
+    },
+    "weighted_avg": {
+      "precision": 0.9034415966533451,
+      "recall": 0.922532312920876,
+      "f1_score": 0.9095408544382028
+    },
+    "per_class": {
+      "http_f": {
+        "precision": 0.0,
+        "recall": 0.0,
+        "f1_score": 0.0,
+        "support": 228
+      },
+      "icmp_f": {
+        "precision": 0.0,
+        "recall": 0.0,
+        "f1_score": 0.0,
+        "support": 237
+      },
+      "icmp_smf": {
+        "precision": 0.0,
+        "recall": 0.0,
+        "f1_score": 0.0,
+        "support": 1188
+      },
+      "none": {
+        "precision": 0.9574893956551662,
+        "recall": 0.9587275352928579,
+        "f1_score": 0.9581080654697803,
+        "support": 364238
+      },
+      "smtp_b": {
+        "precision": 0.03,
+        "recall": 0.6,
+        "f1_score": 0.05714285714285714,
+        "support": 10
+      },
+      "tcp_land": {
+        "precision": 0.0,
+        "recall": 0.0,
+        "f1_score": 0.0,
+        "support": 524
+      },
+      "tcp_red_w": {
+        "precision": 0.0,
+        "recall": 0.0,
+        "f1_score": 0.0,
+        "support": 12556
+      },
+      "tcp_syn_f": {
+        "precision": 0.513722684703434,
+        "recall": 0.9998734177215189,
+        "f1_score": 0.6787248668156041,
+        "support": 15800
+      },
+      "tcp_udp_win_p": {
+        "precision": 0.0,
+        "recall": 0.0,
+        "f1_score": 0.0,
+        "support": 62
+      },
+      "tcp_w32_w": {
+        "precision": 0.0,
+        "recall": 0.0,
+        "f1_score": 0.0,
+        "support": 244
+      },
+      "udp_0": {
+        "precision": 0.0,
+        "recall": 0.0,
+        "f1_score": 0.0,
+        "support": 6
+      },
+      "udp_f": {
+        "precision": 1.0,
+        "recall": 0.38354700854700857,
+        "f1_score": 0.5544401544401545,
+        "support": 936
+      },
+      "udp_reaper_w": {
+        "precision": 0.0,
+        "recall": 0.0,
+        "f1_score": 0.0,
+        "support": 20
+      }
+    },
+    "confusion_matrix": {
+      "labels": [
+        "http_f",
+        "icmp_f",
+        "icmp_smf",
+        "none",
+        "smtp_b",
+        "tcp_land",
+        "tcp_red_w",
+        "tcp_syn_f",
+        "tcp_udp_win_p",
+        "tcp_w32_w",
+        "udp_0",
+        "udp_f",
+        "udp_reaper_w"
+      ],
+      "values": [
+        [
+          0,
+          0,
+          0,
+          228,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          237,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          1188,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          349205,
+          194,
+          0,
+          14,
+          14825,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          4,
+          6,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          523,
+          0,
+          0,
+          0,
+          1,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          12526,
+          0,
+          0,
+          0,
+          30,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          2,
+          0,
+          0,
+          0,
+          15798,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          62,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          244,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          6,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          469,
+          0,
+          0,
+          0,
+          93,
+          0,
+          0,
+          0,
+          359,
+          15
+        ],
+        [
+          0,
+          0,
+          0,
+          15,
+          0,
+          0,
+          0,
+          5,
+          0,
+          0,
+          0,
+          0,
+          0
+        ]
+      ]
+    }
+  },
+  "prediction_counts": {
+    "none": 364709,
+    "tcp_syn_f": 30752,
+    "smtp_b": 200,
+    "tcp_red_w": 14,
+    "udp_f": 359,
+    "udp_reaper_w": 15
+  },
+  "predictions_csv": "C:\\Users\\keertana\\Desktop\\full_project\\halccon-ids-reproducibility\\results\\local_predictions.csv"
+}

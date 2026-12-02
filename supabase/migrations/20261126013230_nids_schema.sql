@@ -95,9 +95,24 @@ grant all on public.nids_scans, public.nids_alerts,
     public.nids_audit_log, public.nids_knowledge to service_role;
 grant usage, select on sequence public.nids_audit_log_id_seq to service_role;
 
-insert into storage.buckets (id, name, public)
-values ('nids-raw-csv', 'nids-raw-csv', false)
-on conflict (id) do update set public = false;
+insert into storage.buckets (
+    id,
+    name,
+    public,
+    file_size_limit,
+    allowed_mime_types
+)
+values (
+    'nids-raw-csv',
+    'nids-raw-csv',
+    false,
+    '52428800',
+    array['text/csv', 'application/vnd.ms-excel', 'application/csv']::text[]
+)
+on conflict (id) do update set
+    public = false,
+    file_size_limit = excluded.file_size_limit,
+    allowed_mime_types = excluded.allowed_mime_types;
 
 create or replace function public.match_nids_knowledge(
     query_embedding extensions.vector(768),
